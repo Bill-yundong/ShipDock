@@ -1,11 +1,6 @@
-export interface ShipParameters {
-  length: number;
-  breadth: number;
-  draft: number;
-  displacement: number;
-  metacentricHeight: number;
-  waterPlaneArea: number;
-}
+import type { ShipParameters, BallastTank } from './stability';
+
+export { ShipParameters, BallastTank };
 
 export interface StabilityResult {
   gm: number;
@@ -14,6 +9,7 @@ export interface StabilityResult {
   trimAngle: number;
   isSafe: boolean;
   maxAllowableHeel: number;
+  safetyMargin: number;
 }
 
 export interface HydrostaticsResult {
@@ -23,35 +19,45 @@ export interface HydrostaticsResult {
   trim: number;
   lcb: number;
   lcf: number;
+  metacentricHeight: number;
 }
 
 export function calculateHydrostatics(ship: ShipParameters, loadDistribution: number[]): HydrostaticsResult {
   const totalLoad = loadDistribution.reduce((sum, load) => sum + load, 0);
   const displacement = ship.displacement + totalLoad;
-  const draft = ship.draft * (displacement / ship.displacement);
+  const draft = ship.draft * Math.sqrt(displacement / ship.displacement);
+  const trim = (loadDistribution[0] || 0) - (loadDistribution[loadDistribution.length - 1] || 0) * 0.001;
   
   return {
     displacement,
     buoyancy: displacement * 9.81,
     draft,
-    trim: totalLoad * 0.001,
+    trim,
     lcb: ship.length * 0.5,
-    lcf: ship.length * 0.5
+    lcf: ship.length * 0.5,
+    metacentricHeight: ship.metacentricHeight * (ship.displacement / displacement)
   };
 }
 
-export function calculateStability(ship: ShipParameters, hydrostatics: HydrostaticsResult, windLoad: number): StabilityResult {
-  const heelAngle = Math.min(windLoad / (ship.metacentricHeight * 100), 15);
-  const rightingArm = ship.metacentricHeight * Math.sin(heelAngle * Math.PI / 180);
-  const maxAllowableHeel = 10;
-  const isSafe = heelAngle < maxAllowableHeel && ship.metacentricHeight > 0.5;
+export function calculateStability(
+  ship: ShipParameters, 
+  hydrostatics: HydrostaticsResult, 
+  heelAngle: number,
+  trimAngle: number
+): StabilityResult {
+  const gm = hydrostatics.metacentricHeight;
+  const rightingArm = gm * Math.sin(heelAngle * Math.PI / 180);
+  const maxAllowableHeel = 12;
+  const isSafe = Math.abs(heelAngle) < maxAllowableHeel && gm > 0.5;
+  const safetyMargin = isSafe ? (maxAllowableHeel - Math.abs(heelAngle)) / maxAllowableHeel * 100 : 0;
   
   return {
-    gm: ship.metacentricHeight,
+    gm,
     rightingArm,
     heelAngle,
-    trimAngle: hydrostatics.trim,
+    trimAngle,
     isSafe,
-    maxAllowableHeel
+    maxAllowableHeel,
+    safetyMargin
   };
 }
